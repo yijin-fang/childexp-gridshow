@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>宫格盘样例展示</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', 'Microsoft YaHei', Arial, sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px }
+        #start-screen { text-align:center }
+        #start-screen h1 { font-size:2.2rem; margin-bottom:20px }
+        #start-btn { font-size:1.2rem; padding:12px 36px; background:#e94560; color:#fff; border:none; border-radius:8px; cursor:pointer }
+        #experiment-container { display:none; flex-direction:column; align-items:center; width:100%; max-width:1200px }
+        #graphs-container { display:flex; justify-content:center; align-items:center; gap:40px; margin-bottom:30px; opacity:0; transition:opacity 1s }
+        #graphs-container.visible { opacity:1 }
+        .graph-img { width:340px; height:340px; object-fit:contain; border-radius:10px; box-shadow:0 8px 32px rgba(0,0,0,0.3); background:#fff }
+        #instruction-container { text-align:center; max-width:800px; min-height:150px; padding:24px; background:rgba(255,255,255,0.04); border-radius:10px; margin-top:12px }
+        #instruction-text { font-size:1.2rem; line-height:1.8; color:#fff }
+        #instruction-text .word { opacity:0; transition:opacity 0.25s }
+        #instruction-text .word.visible { opacity:1 }
+        #progress-bar { width:100%; height:6px; background:rgba(255,255,255,0.08); border-radius:3px; margin-top:28px; overflow:hidden }
+        #progress-fill { height:100%; background:linear-gradient(90deg,#e94560,#ff6b6b); width:0%; transition:width 0.5s linear }
+        #end-screen { display:none; text-align:center }
+        #end-screen h1 { margin-bottom:12px; }
+        #restart-btn { font-size:1rem; padding:10px 28px; background:#4a90d9; color:#fff; border:none; border-radius:8px; cursor:pointer; margin-top:8px }
+    </style>
+</head>
+<body>
+    <div id="start-screen">
+        <h1>宫格盘样例展示</h1>
+        <button id="start-btn">开始</button>
+    </div>
+
+    <div id="experiment-container">
+        <div id="graphs-container">
+            <img id="graph1" class="graph-img" src="" alt="图1">
+            <img id="graph2" class="graph-img" src="" alt="图2">
+        </div>
+        <div id="instruction-container">
+            <p id="instruction-text"></p>
+        </div>
+        <div id="progress-bar"><div id="progress-fill"></div></div>
+    </div>
+
+    <div id="end-screen">
+        <h1>展示完毕</h1>
+        <button id="restart-btn">继续实验</button>
+    </div>
+
+    <audio id="audio_intro" preload="auto">
+        <source src="audio_intro.m4a" type="audio/mp4">
+    </audio>
+
+
+    <script>
+        const CONFIG = {
+            graphs: [
+                'grid_example1.png','grid_example2.png','grid_example3.png',
+                'grid_example4.png','grid_example5.png','grid_example6.png'
+            ],
+            instructionText: `现在，我要向你展示2个宫格盘的例子，我们一起来看看它们有什么相同的地方吧。首先你会发现，格子的颜色不一样深。和刚才介绍的一致，颜色越深的格子，里面的金币就越多。
+            每个格子里的金币数量都在1到32之间。其中，16是一个不多也不少的中间值。
+            1到32中的每个金币数都会出现，越往中间的金币数（比如16）越常出现，越往两边的金币数越少见。
+            接下来，请你再仔细看看这两个宫格盘，你会发现，金币在格子里的分布是有规律的。如果两个格子挨得很近，那它们的金币数量通常也会差不多，不会一下子变得特别多，或者特别少。也就是说，金币的数量会慢慢地变多，或者慢慢地变少。
+            你能发现这些特点吗？`,
+            graphFadeInDelay: 500,
+            textStartDelay: 1000,
+            wordInterval: 195,
+            totalDuration: 75000,
+            audioFile: 'audio_intro.m4a'
+        };
+
+        let selectedGraphs = [];
+        let wordIndex = 0;
+        let wordTimerId = null;
+        let progressTimerId = null;
+        let startTime = 0;
+
+        const startScreen = document.getElementById('start-screen');
+        const startBtn = document.getElementById('start-btn');
+        const experimentContainer = document.getElementById('experiment-container');
+        const graphsContainer = document.getElementById('graphs-container');
+        const graph1 = document.getElementById('graph1');
+        const graph2 = document.getElementById('graph2');
+        const instructionText = document.getElementById('instruction-text');
+        const progressFill = document.getElementById('progress-fill');
+        const endScreen = document.getElementById('end-screen');
+        const restartBtn = document.getElementById('restart-btn');
+        const audio = document.getElementById('audio_intro');
+
+        // Randomly select 2 unique graphs
+        function selectRandomGraphs() {
+            const shuffled = [...CONFIG.graphs].sort(() => Math.random() - 0.5);
+            return shuffled.slice(0, 2);
+        }
+
+        // Prepare instruction text with character spans (for Chinese)
+        function prepareInstructionText() {
+            const chars = CONFIG.instructionText.trim().split('');
+            instructionText.innerHTML = chars
+                .map((char, i) => `<span class="word" data-index="${i}">${char}</span>`)
+                .join('');
+        }
+
+        // Show words one by one
+        function showNextWord() {
+            const words = instructionText.querySelectorAll('.word');
+            if (wordIndex < words.length) {
+                words[wordIndex].classList.add('visible');
+                wordIndex++;
+                wordTimerId = setTimeout(showNextWord, CONFIG.wordInterval);
+            }
+        }
+
+        // Update progress bar
+        function updateProgress() {
+            const elapsed = Date.now() - startTime;
+            const progress = Math.min((elapsed / CONFIG.totalDuration) * 100, 100);
+            progressFill.style.width = progress + '%';
+            
+            if (progress >= 100) {
+                endExperiment();
+            } else {
+                progressTimerId = requestAnimationFrame(updateProgress);
+            }
+        }
+
+        // Start the experiment
+        function startExperiment() {
+            // Reset state
+            wordIndex = 0;
+            startTime = Date.now();
+            
+            // Select random graphs
+            selectedGraphs = selectRandomGraphs();
+            graph1.src = selectedGraphs[0];
+            graph2.src = selectedGraphs[1];
+            
+            // Prepare text
+            prepareInstructionText();
+            
+            // Switch screens
+            startScreen.style.display = 'none';
+            endScreen.style.display = 'none';
+            experimentContainer.style.display = 'flex';
+            
+            // Fade in graphs
+            setTimeout(() => {
+                graphsContainer.classList.add('visible');
+            }, CONFIG.graphFadeInDelay);
+            
+            // Start word-by-word text after delay
+            setTimeout(() => {
+                showNextWord();
+                
+                // Try to play audio (may require user interaction first)
+                if (audio.querySelector('source') || audio.src) {
+                    audio.currentTime = 0;
+                    audio.play().catch(e => console.log('Audio playback requires user interaction'));
+                }
+            }, CONFIG.textStartDelay);
+            
+            // Start progress tracking
+            updateProgress();
+        }
+
+        // End the experiment
+        function endExperiment() {
+            clearTimeout(wordTimerId);
+            cancelAnimationFrame(progressTimerId);
+            audio.pause();
+            
+            experimentContainer.style.display = 'none';
+            endScreen.style.display = 'block';
+        }
+
+        // Reset for restart
+        function resetExperiment() {
+            graphsContainer.classList.remove('visible');
+            instructionText.innerHTML = '';
+            progressFill.style.width = '0%';
+            
+            startScreen.style.display = 'block';
+            endScreen.style.display = 'none';
+            experimentContainer.style.display = 'none';
+        }
+
+        // ============ EVENT LISTENERS ============
+        startBtn.addEventListener('click', startExperiment);
+        restartBtn.addEventListener('click', resetExperiment);
+
+        // Set audio source if file exists
+        audio.src = CONFIG.audioFile;
+    </script>
+</body>
+</html>
